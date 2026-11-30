@@ -116,6 +116,13 @@ def _repeats(rx: str, prn: str, t0: pd.Timestamp, t1: pd.Timestamp):
     return out
 
 
+def repeat_found(event: dict, settings: dict) -> list[str]:
+    """Which neighbouring days repeat this sky track: just the geometric search (cached, ~0.1 s a
+    day), so the app can bold the Sidereal tab's name without building that tab's figure."""
+    _, _, t0, t1 = _times(event, settings)
+    return [label for label, _, dt, _ in _repeats(event["receiver"], event["prn"], t0, t1) if dt is not None]
+
+
 def shared_ranges(event: dict, settings: dict) -> dict:
     """One y range per quantity for all time tabs of an event, so switching tabs keeps the scale:
     {"cn0": dB-Hz, "s4": S4, "elev": degrees}. Each is the union of the ranges the tabs would pick on

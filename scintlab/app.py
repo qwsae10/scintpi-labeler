@@ -240,6 +240,20 @@ def create_app() -> Flask:
                                         f"json;dur={1000 * (time.perf_counter() - built):.0f}")
         return res
 
+    @app.get("/api/event/<event_id>/repeat")
+    def repeat(event_id):
+        """Neighbouring days with the same sky track, for the Sidereal tab's bold name (no figure)."""
+        if event_id not in state["by_id"].index:
+            return jsonify({"error": "not found"}), 404
+        settings = load_settings(store().user)
+        if request.args.get("pad_minutes"):
+            settings["pad_minutes"] = float(request.args["pad_minutes"])
+        try:
+            return jsonify({"repeat": figures.repeat_found(event_dict(event_id), settings)})
+        except Exception as e:
+            logger.exception("repeat search failed")
+            return jsonify({"error": f"repeat search failed: {e}"}), 500
+
     NEAR = pd.Timedelta(hours=3)  # neighbours are looked for this far either side (the plots show less)
 
     def neighbours_of(row, t0, t1) -> pd.DataFrame:

@@ -155,21 +155,36 @@ function markTab() {
 }
 
 /* The Sidereal repeat tab's name is bold when the satellite crossed the same part of the sky on a
-   neighbouring day, the only time the tab shows a comparison. Known once its figure is built: it is
-   asked for right after the tab you are on (and then comes from the cache when you open it). */
+   neighbouring day, the only time the tab shows a comparison. Asked for as soon as an event is
+   shown, from a small endpoint that runs only the geometric search (not the tab's figure), and
+   cached per event, so the bold appears with the event rather than after the plots. */
+const repeats = new Map();  // `${id}|${params}` -> Promise of [day labels]
+function repeatFor(id) {
+  const p = figParams("sidereal"), key = `${id}|${p}`;
+  let hit = repeats.get(key);
+  if (!hit) {
+    hit = api(`/api/event/${enc(id)}/repeat?${p}`).then((r) => r.repeat || []);
+    hit.catch(() => repeats.delete(key));
+    repeats.set(key, hit);
+    while (repeats.size > 200) repeats.delete(repeats.keys().next().value);
+  }
+  return hit;
+}
 function checkRepeat() {
   const q = current(), b = $('.tab[data-tab="sidereal"]');
-  if (!q || !b || b.dataset.for === q.event_id) return;
-  const id = q.event_id;
-  b.dataset.for = id;
-  b.classList.remove("repeat");
-  b.title = "";
-  fetchFig(id, "sidereal", figParams("sidereal")).then((r) => {
-    if (b.dataset.for !== id) return;
-    const found = (r.figure && r.figure.layout.meta && r.figure.layout.meta.repeat) || [];
+  if (!q || !b) return;
+  const id = q.event_id, p = figParams("sidereal"), key = `${id}|${p}`;
+  if (b.dataset.for === key) return;
+  b.dataset.for = key;
+  const hit = repeatFor(id);
+  const show = (found) => {
+    if (b.dataset.for !== key) return;
     b.classList.toggle("repeat", found.length > 0);
     b.title = found.length ? `Same sky track on the ${found.join(" and the ")}` : "No repeat of this sky track on the neighbouring days";
-  }, () => {});
+  };
+  b.classList.remove("repeat");
+  b.title = "";
+  hit.then(show, () => {});
 }
 
 function cycleTab(d) {
@@ -539,6 +554,7 @@ function loadEvent() {
   if (was) paintDay(was);
   const b = $(`#cal .day[data-date="${q.date}"]`);
   if (b) { paintDay(b); if (!S.cal.from) scrollWithin($("#cal"), b); }
+  checkRepeat();  // before the tab's figure, so the bold is not held back by it
   showTab(S.tab);
 }
 
@@ -625,6 +641,7 @@ function prefetchPlan() {
   const want = (i, t) => bgWant.push([S.queue[i].event_id, t]);
   ring.forEach((t) => want(S.index, t));
   const next = upcoming(S.index, 2);
+  next.forEach((i) => repeatFor(S.queue[i].event_id).catch(() => {}));  // the bold is ready when you move on
   next.forEach((i) => want(i, S.tab));
   if (next.length) ring.forEach((t) => want(next[0], t));
   if (S.lastTab && next[1] !== undefined) want(next[1], S.lastTab);
