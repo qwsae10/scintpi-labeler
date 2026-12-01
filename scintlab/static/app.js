@@ -205,9 +205,13 @@ function query() {
     p.set("date_to", S.cal.to);
     // a day (or range) is worked through by receiver and time, unless an order is picked in the filters
     if (!p.has("order")) p.set("order", "chronological");
+    // and lists every event of those days, decided ones greyed, so a labeled or skipped event can
+    // still be found from its day; the to-do view starts at, and moves on to, the undecided ones
+    if (dayAll()) p.set("status", "all");
   }
   return p;
 }
+const dayAll = () => !!S.cal.from && unlabeledView();
 
 /* ------------------------------------------------------------------ calendar
    Months of event days, as in the dashboard. A day's colour is how many events are still to do
@@ -442,7 +446,20 @@ async function loadQueue(keepId = null) {
     k = S.queue.findIndex((e) => e.event_id === keepId);
   }
   S.index = k >= 0 ? k : Math.min(S.index, S.queue.length - 1);
+  if (k < 0 && dayAll()) await firstUndecided(seq);
+  if (seq !== queueSeq) return;
   loadEvent();
+}
+
+/* the days' list holds decided events too: open the first one still to do from S.index on, or
+   the first event, saying so, when the days are all decided */
+async function firstUndecided(seq) {
+  const find = () => S.queue.findIndex((e, j) => j >= S.index && !decided(e.event_id));
+  let j = find();
+  while (j < 0 && S.more !== null && seq === queueSeq && (await loadMore())) j = find();
+  if (j >= 0) { S.index = j; return; }
+  S.index = 0;
+  toast(`Everything on ${S.cal.from === S.cal.to ? "this day" : "these days"} is decided. ] goes to the next day with events left`);
 }
 
 function renderPos() {
