@@ -120,14 +120,21 @@ Candidate minutes of one receiver and satellite form one event when at most
 `n_minutes` counts candidate minutes, `span_minutes` the whole event, and
 `candidate_minutes` lists them; the minute export marks bridged minutes with
 `is_candidate = false`.
-Each event gets a stable random `queue_rank` and a `stratum` (receiver type ×
+Each event gets a stable random `queue_rank` and a `stratum` (receiver ×
 peak-S4 bin 0.2/0.3/0.5 × max-elevation bin 10/20/30°). The default queue
-order (`strat_rank`) takes one event from each stratum in turn. Weak,
-low-elevation events (about 70% of all events) therefore do not use up the
+order (`strat_rank`) gives the receivers equal turns, and each receiver takes
+one event from each of its strata in turn. Every site is therefore sampled
+about equally however many events it has (until 2026-12-04 the strata used
+receiver type, and one multipath-heavy site took 23% of the labels). Weak,
+low-elevation events (about 70% of all events) do not use up the
 labeling time, and the export carries `stratum_weight` = events in stratum /
 events labeled in stratum, for unbiased class fractions and scores. Rebuilding keeps the old index as
 `events_<time>.parquet`. Event ids depend only on receiver, satellite, start
 and end, so labels stay attached as long as the candidate rule is unchanged.
+`scintlab requeue` recomputes only the order and strata of the installed
+index (no rebuild). Labels made under an earlier order stay valid: within a
+stratum they are a prefix of the same random order, so a receiver that is
+already well labeled comes back only once the others have caught up.
 After rebuilding, press nothing: running apps reload on restart (or POST
 `/api/reload`).
 

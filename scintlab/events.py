@@ -137,19 +137,29 @@ ELEV_BINS = [0, 10, 20, 30, 90.01]
 def add_queue_order(ev: pd.DataFrame, seed: int) -> None:
     """Add ``queue_rank`` (uniform random order), ``stratum`` and ``strat_rank`` (stratified order).
 
-    Strata are receiver type x peak-S4 bin x max-elevation bin. The stratified
-    order takes one event from each stratum in turn (each stratum shuffled), so
-    rare strata (strong, high-elevation events) are reached early while every
-    stratum's labeled share stays known: weight = N_stratum / n_labeled_stratum.
+    Strata are receiver x peak-S4 bin x max-elevation bin. The stratified order gives the
+    receivers equal turns, and each receiver takes one event from each of its strata in turn
+    (each stratum shuffled). So every site is sampled about equally however many events it
+    has (a multipath-heavy site no longer fills the queue), rare strata (strong, high-elevation
+    events) are reached early, and every stratum's labeled share stays known:
+    weight = N_stratum / n_labeled_stratum.
+
+    Labels made under an earlier order stay usable: within a stratum they are a prefix of the
+    same random ``queue_rank`` order, so a receiver that is already well labeled comes back only
+    after the others have caught up.
     """
     key = ev["event_id"].map(lambda s: int(hashlib.sha1(f"{seed}|{s}".encode()).hexdigest()[:12], 16))
     ev["queue_rank"] = key.rank(method="first").astype(int)
     s4 = pd.cut(ev["peak_s4"], S4_BINS, right=False, labels=["s4_0.2-0.3", "s4_0.3-0.5", "s4_0.5+"])
     el = pd.cut(ev["max_elev"], ELEV_BINS, right=False, labels=["el_5-10", "el_10-20", "el_20-30", "el_30+"])
-    ev["stratum"] = ev["rx_type"] + "|" + s4.astype(str) + "|" + el.astype(str)
-    within = ev.groupby("stratum")["queue_rank"].rank(method="first")
-    ev["strat_rank"] = (within * 1000 + ev["stratum"].map(
-        {k: i for i, k in enumerate(sorted(ev["stratum"].unique()))})).rank(method="first").astype(int)
+    ev["stratum"] = ev["receiver"] + "|" + s4.astype(str) + "|" + el.astype(str)
+    # Place within the stratum; then within the receiver (its strata in turn); then overall (receivers in turn).
+    o = pd.DataFrame({"rx": ev["receiver"], "st": ev["stratum"], "q": ev["queue_rank"]})
+    o["within"] = o.groupby("st")["q"].rank(method="first")
+    o = o.sort_values(["within", "st"])
+    o["turn"] = o.groupby("rx").cumcount()
+    o = o.sort_values(["turn", "rx"])
+    ev["strat_rank"] = pd.Series(np.arange(1, len(o) + 1), index=o.index)
 
 
 def build_events(cfg: dict | None = None, write: bool = True) -> pd.DataFrame:

@@ -96,6 +96,18 @@ def cmd_build_events(args):
     print(f"{len(ev)} events from {ev['receiver'].nunique() if len(ev) else 0} receivers -> {config.events_path()}")
 
 
+def cmd_requeue(args):
+    """Recompute queue_rank, stratum and strat_rank of the installed event index in place (no
+    rebuild from the products; event ids and labels are untouched; the old index is kept)."""
+    from scintlab.events import add_queue_order, install_events
+
+    ev = pd.read_parquet(config.events_path())
+    add_queue_order(ev, int(config.load()["sampling"]["seed"]))
+    install_events(ev)
+    print(f"{len(ev)} events, {ev['stratum'].nunique()} strata, {ev['receiver'].nunique()} receivers -> "
+          f"{config.events_path()}\nRestart the app (or POST /api/reload) to use the new order.")
+
+
 def cmd_audit_events(args):
     from pathlib import Path
 
@@ -171,6 +183,7 @@ def main(argv=None):
     s.add_argument("--overwrite", action="store_true")
     s.set_defaults(func=cmd_process)
     sub.add_parser("build-events", help="find candidate events in the products").set_defaults(func=cmd_build_events)
+    sub.add_parser("requeue", help="recompute the queue order of the installed events").set_defaults(func=cmd_requeue)
     s = sub.add_parser("audit-events", help="rebuild events over midnight, measure data coverage, report rules")
     s.add_argument("--out", help="output folder (default <data_root>/events/audit_<time>)")
     s.add_argument("--workers", type=int, default=1, help="receivers measured in parallel")

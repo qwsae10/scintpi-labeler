@@ -133,13 +133,31 @@ def test_stratified_order_cycles_strata():
 
     rng = np.random.default_rng(1)
     n = 300
-    ev = pd.DataFrame({"event_id": [f"e{i}" for i in range(n)], "rx_type": "sc3",
+    ev = pd.DataFrame({"event_id": [f"e{i}" for i in range(n)], "receiver": "AA-XX1", "rx_type": "sc3",
                        "peak_s4": np.r_[np.full(280, 0.22), np.full(20, 0.9)],
                        "max_elev": np.r_[np.full(280, 8.0), rng.uniform(35, 80, 20)]})
     add_queue_order(ev, seed=5)
     first = ev.sort_values("strat_rank").head(2)
-    assert set(first["stratum"]) == {"sc3|s4_0.2-0.3|el_5-10", "sc3|s4_0.5+|el_30+"}
+    assert set(first["stratum"]) == {"AA-XX1|s4_0.2-0.3|el_5-10", "AA-XX1|s4_0.5+|el_30+"}
     assert sorted(ev["queue_rank"]) == list(range(1, n + 1))
+    assert sorted(ev["strat_rank"]) == list(range(1, n + 1))
+
+
+def test_stratified_order_balances_receivers():
+    from scintlab.events import add_queue_order
+
+    # One receiver with 400 events, three with 20: each gets an equal turn until it runs out.
+    rx = ["BIG"] * 400 + ["A"] * 20 + ["B"] * 20 + ["C"] * 20
+    rng = np.random.default_rng(2)
+    ev = pd.DataFrame({"event_id": [f"e{i}" for i in range(len(rx))], "receiver": rx, "rx_type": "sc3",
+                       "peak_s4": rng.uniform(0.2, 1.0, len(rx)), "max_elev": rng.uniform(5, 80, len(rx))})
+    add_queue_order(ev, seed=5)
+    head = ev.sort_values("strat_rank").head(80)
+    assert head["receiver"].value_counts().to_dict() == {"BIG": 20, "A": 20, "B": 20, "C": 20}
+    # Events labeled under an earlier order (a prefix of each stratum) push that receiver back.
+    done = set(ev[ev["receiver"].eq("BIG")].sort_values("queue_rank").groupby("stratum").head(10)["event_id"])
+    nxt = ev[~ev["event_id"].isin(done)].sort_values("strat_rank").head(60)
+    assert set(nxt["receiver"]) == {"A", "B", "C"}
 
 
 def test_app_endpoints_on_built_events(root):
